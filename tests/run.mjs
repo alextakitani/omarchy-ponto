@@ -72,14 +72,16 @@ eq("hint kept", authFail.hint, "Run ponto auth login");
 eq("ok envelope", Api.parse(0, '{"ok":true,"data":{"id":1}}', "").data, {id:1});
 eq("pagination lifted", Api.parse(0, '{"ok":true,"data":[],"context":{"pagination":{"total":7}}}',"").pagination, {total:7});
 eq("missing binary", Api.parse(127, "", "command not found").code, "cli_missing");
-// Real exit codes, verified against the binary: 3 = failed operation,
-// 1 = usage error, 127 = not found. The first two still carry a JSON envelope,
-// so the envelope wins over the code whenever it parses.
+// Real exit codes from the CLI's published rubric: 3 = auth_required,
+// 1 = usage, 6 = network, 127 = binary not found. Every code except 127 still
+// carries a JSON envelope, so the envelope wins whenever it parses.
 eq("exit 3 with envelope still reads the envelope",
    Api.parse(3, JSON.stringify({ok:false,error:"No API token configured",code:"auth_required"}), "").code,
    "auth_required");
 eq("exit 1 usage error surfaces its code",
    Api.parse(1, JSON.stringify({ok:false,error:"unknown command",code:"usage"}), "").code, "usage");
+eq("exit 6 network error surfaces its code",
+   Api.parse(6, JSON.stringify({ok:false,error:"connection refused",code:"network"}), "").code, "network");
 eq("exit 3 never reads as ok",
    Api.parse(3, JSON.stringify({ok:false,error:"x",code:"auth_required"}), "").ok, false);
 // A success envelope stays a success even if the process exits non-zero.

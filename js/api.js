@@ -102,11 +102,13 @@ function authStatus(profile)  { return base(profile).concat(["auth", "status"]) 
 
 // --- envelope ------------------------------------------------------------
 
-// The exit code alone must never decide the outcome. Verified against the
-// binary: a failed operation exits 3, a usage error exits 1, and BOTH still
-// print a full JSON envelope on stdout. Only 127 (binary not found) and a
-// crash produce no JSON at all. So the envelope is authoritative whenever it
-// parses, and the exit code is consulted only when it does not.
+// The exit code alone must never decide the outcome. The CLI maps each error
+// `code` to its own status (1 usage, 2 not_found, 3 auth_required, 4 forbidden,
+// 5 rate_limit, 6 network, 7 api_error, 8 ambiguous; an unknown code degrades
+// to 7, never 0) and STILL prints a full JSON envelope on stdout for every one
+// of them. Only 127 (binary not found) and a crash produce no JSON at all.
+// So the envelope is authoritative whenever it parses, and the exit code is
+// consulted only when it does not. Contract documented in the CLI's README.
 //
 // Returns {ok, data, error, code, hint, pagination}. `code` is the CLI's own
 // stable token ("auth_required", ...), which is what the UI branches on —
