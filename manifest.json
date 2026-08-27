@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "takitani.ponto",
+  "name": "Ponto",
+  "version": "0.1.0",
+  "author": "Alex Takitani",
+  "description": "Time tracking for the self-hosted Ponto: running timer on the bar, with a panel for the week ledger, manual entries and settings",
+  "license": "MIT",
+  "homepage": "https://github.com/alextakitani/omarchy-ponto",
+  "repository": "https://github.com/alextakitani/omarchy-ponto",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Ponto",
+    "description": "Running timer with start/stop, week ledger and manual time logging",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
