@@ -108,12 +108,58 @@ eq("elapsedClock", Fmt.elapsedClock(3600000 + 2*60000 + 3000), "1:02:03");
 eq("durationHM rounds up to hour", Fmt.durationHM(3600000 - 1000), "1h00");
 eq("negative clamps", Fmt.elapsedShort(-5), "0m");
 
-const sun = new Date(2026, 7, 23, 22, 0, 0);   // Sunday
-eq("Sunday -> previous Monday", Fmt.startOfWeek(sun).getDate(), 17);
-eq("Monday -> itself", Fmt.startOfWeek(new Date(2026,7,24,9,0,0)).getDate(), 24);
-// The CLI rejects a bare date; the offset is mandatory.
-eq("week ISO carries offset", /[+-]\d{2}:\d{2}$/.test(Fmt.startOfWeekISO(new Date(2026,7,24))), true);
-eq("week ISO is midnight", Fmt.startOfWeekISO(new Date(2026,7,24)).includes("T00:00:00"), true);
+// ---------- timezone: the user's zone decides every boundary ----------
+// The app groups by started_at.in_time_zone(user.time_zone) and never splits an
+// entry at midnight (Q6). These lock the bar to the same calendar.
+const SP = -180;   // America/Sao_Paulo, minutes east of UTC
+const TOKYO = 540; // Asia/Tokyo
+
+// 2026-08-27T02:00Z is the 26th in Sao Paulo and the 27th in Tokyo. The same
+// instant must land in different day buckets for different users.
+const lateNight = Date.parse("2026-08-27T02:00:00Z");
+eq("day boundary in Sao Paulo", Fmt.toLocalInput(lateNight, SP), "2026-08-26 23:00");
+eq("day boundary in Tokyo",     Fmt.toLocalInput(lateNight, TOKYO), "2026-08-27 11:00");
+eq("start of day differs by zone",
+   Fmt.startOfDayMs(lateNight, SP) === Fmt.startOfDayMs(lateNight, TOKYO), false);
+eq("same instant, different calendar day",
+   Fmt.sameDayMs(lateNight, Date.parse("2026-08-26T12:00:00Z"), SP), true);
+eq("...and not the same day in Tokyo",
+   Fmt.sameDayMs(lateNight, Date.parse("2026-08-26T12:00:00Z"), TOKYO), false);
+
+// Week start, reckoned in the user's zone regardless of where the bar runs.
+const sunSP = Date.parse("2026-08-24T01:00:00Z");   // Sun 23rd 22:00 in Sao Paulo
+eq("Sunday -> previous Monday (SP)", Fmt.toLocalInput(Fmt.startOfWeekMs(sunSP, SP), SP), "2026-08-17 00:00");
+const monSP = Date.parse("2026-08-24T12:00:00Z");   // Mon 24th 09:00 in Sao Paulo
+eq("Monday -> itself (SP)", Fmt.toLocalInput(Fmt.startOfWeekMs(monSP, SP), SP), "2026-08-24 00:00");
+// Sunday 22:00 in SP is already Monday in Tokyo, so its week starts later.
+eq("same instant, later week in Tokyo",
+   Fmt.toLocalInput(Fmt.startOfWeekMs(sunSP, TOKYO), TOKYO), "2026-08-24 00:00");
+
+// The CLI rejects a bare date; the offset is mandatory and must be the USER'S.
+eq("week ISO is midnight with the user's offset",
+   Fmt.startOfWeekISO(monSP, SP), "2026-08-24T00:00:00-03:00");
+eq("week ISO in Tokyo carries +09:00",
+   Fmt.startOfWeekISO(monSP, TOKYO).endsWith("+09:00"), true);
+eq("week ISO always has an offset",
+   /[+-]\d{2}:\d{2}$/.test(Fmt.startOfWeekISO(monSP, SP)), true);
+
+// Unknown zone falls back to this machine rather than guessing UTC.
+eq("undefined offset falls back to local",
+   Fmt.startOfWeekISO(monSP, undefined), Fmt.startOfWeekISO(monSP, -new Date(monSP).getTimezoneOffset()));
+
+// clockOf reads the row's time in the user's zone.
+eq("clockOf in SP", Fmt.clockOf("2026-08-27T02:00:00Z", SP), "23:00");
+eq("clockOf in Tokyo", Fmt.clockOf("2026-08-27T02:00:00Z", TOKYO), "11:00");
+
+// calendarDate hands a formatter the user's day in the LOCAL slots. Qt's
+// formatters read local fields, so a wall-clock Date would print the machine's
+// day — off by one at either end of the day.
+const calSP = Fmt.calendarDate(lateNight, SP);
+eq("calendarDate exposes the user's day locally", calSP.getDate(), 26);
+eq("calendarDate month is the user's", calSP.getMonth(), 7);
+const calTokyo = Fmt.calendarDate(lateNight, TOKYO);
+eq("calendarDate in Tokyo is the next day", calTokyo.getDate(), 27);
+eq("calendarDate is midnight", calSP.getHours(), 0);
 
 const now = Date.parse("2026-08-27T12:00:00Z");
 eq("running duration uses now", Fmt.entryDurationMs({started_at:"2026-08-27T11:00:00Z"}, now), 3600000);
@@ -126,17 +172,41 @@ const grouped = Fmt.groupByDay([
   {id:1, started_at:"2026-08-25T09:00:00-03:00", ended_at:"2026-08-25T10:00:00-03:00"},
   {id:2, started_at:"2026-08-26T09:00:00-03:00", ended_at:"2026-08-26T11:00:00-03:00"},
   {id:3, started_at:"2026-08-26T14:00:00-03:00", ended_at:"2026-08-26T14:30:00-03:00"},
-], Date.parse("2026-08-27T12:00:00-03:00"));
+], Date.parse("2026-08-27T12:00:00-03:00"), SP);
 eq("two day buckets", grouped.length, 2);
 eq("newest day first", grouped[0].entries.map(e=>e.id), [3,2]);
 eq("day total sums", grouped[0].totalMs, 2.5*3600000);
+// The bucket's `date` carries the user's calendar fields in its UTC slots.
+eq("bucket date is the user's day", grouped[0].date.getUTCDate(), 26);
 
-const rt = Fmt.parseLocalInput(Fmt.toLocalInput(new Date(2026,7,27,14,35,0)));
-eq("round trip keeps hour", rt.getHours(), 14);
-eq("round trip keeps minute", rt.getMinutes(), 35);
-eq("rejects overflow date", Fmt.parseLocalInput("2026-02-31 10:00"), null);
-eq("rejects junk", Fmt.parseLocalInput("tomorrow"), null);
-eq("accepts T separator", Fmt.parseLocalInput("2026-08-27T09:05").getMinutes(), 5);
+// The Q6 rule: an entry that crosses midnight belongs entirely to the day it
+// STARTED in, never split.
+const crossing = Fmt.groupByDay([
+  {id:9, started_at:"2026-08-26T23:30:00-03:00", ended_at:"2026-08-27T01:30:00-03:00"},
+], Date.parse("2026-08-27T12:00:00-03:00"), SP);
+eq("midnight-crossing entry is one bucket", crossing.length, 1);
+eq("...filed under the day it started", crossing[0].date.getUTCDate(), 26);
+eq("...with its whole duration", crossing[0].totalMs, 2*3600000);
+
+// The same ledger seen from a different zone regroups, as the app would.
+const fromTokyo = Fmt.groupByDay([
+  {id:1, started_at:"2026-08-26T23:00:00-03:00", ended_at:"2026-08-26T23:30:00-03:00"},
+], Date.parse("2026-08-27T12:00:00-03:00"), TOKYO);
+eq("late SP evening is next day in Tokyo", fromTokyo[0].date.getUTCDate(), 27);
+
+// Round trip through the user's zone must not shift the clock.
+eq("round trip in SP", Fmt.toLocalInput(Fmt.parseLocalInput("2026-08-27 14:35", SP), SP), "2026-08-27 14:35");
+eq("round trip in Tokyo", Fmt.toLocalInput(Fmt.parseLocalInput("2026-08-27 14:35", TOKYO), TOKYO), "2026-08-27 14:35");
+// The same wall clock is a different instant in each zone — 12h apart here.
+eq("same wall clock, different instant",
+   Fmt.parseLocalInput("2026-08-27 14:35", TOKYO) - Fmt.parseLocalInput("2026-08-27 14:35", SP),
+   -12 * 3600000);
+eq("parsed value is a real instant sent with the user's offset",
+   Fmt.isoWithOffset(Fmt.parseLocalInput("2026-08-27 09:00", SP), SP), "2026-08-27T09:00:00-03:00");
+eq("rejects overflow date", Fmt.parseLocalInput("2026-02-31 10:00", SP), null);
+eq("rejects junk", Fmt.parseLocalInput("tomorrow", SP), null);
+eq("rejects impossible hour", Fmt.parseLocalInput("2026-08-27 25:00", SP), null);
+eq("accepts T separator", Fmt.toLocalInput(Fmt.parseLocalInput("2026-08-27T09:05", SP), SP), "2026-08-27 09:05");
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

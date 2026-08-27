@@ -100,6 +100,11 @@ function tagCreate(profile, name) {
 }
 function authStatus(profile)  { return base(profile).concat(["auth", "status"]) }
 
+// The user's own settings — `time_zone` above all, which decides which day an
+// entry belongs to. Without it a client groups by the machine's clock and its
+// ledger drifts from the app's at either end of the day.
+function preferences(profile) { return base(profile).concat(["preferences"]) }
+
 // --- envelope ------------------------------------------------------------
 
 // The exit code alone must never decide the outcome. The CLI maps each error

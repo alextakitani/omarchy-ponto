@@ -39,7 +39,7 @@ Item {
     visible: !root.confirming
 
     Text {
-      text: Fmt.clockOf(root.entry.started_at)
+      text: Fmt.clockOf(root.entry.started_at, root.service.tzOffsetMinutes)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
       color: Qt.darker(Color.foreground, 1.6)

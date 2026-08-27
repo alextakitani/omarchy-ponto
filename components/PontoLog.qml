@@ -23,22 +23,27 @@ ColumnLayout {
   property var projectId: null
   property bool billable: false
 
+  readonly property var tz: root.service.tzOffsetMinutes
+
   function seed() {
-    var now = new Date()
-    root.startText = Fmt.toLocalInput(new Date(now.getTime() - 3600000))
-    root.endText = Fmt.toLocalInput(now)
+    var now = Date.now()
+    root.startText = Fmt.toLocalInput(now - 3600000, root.tz)
+    root.endText = Fmt.toLocalInput(now, root.tz)
   }
+  // The zone can resolve after this tab was first built; reseed so the fields
+  // show the user's wall clock rather than the machine's.
+  onTzChanged: if (!root.description.length) root.seed()
   Component.onCompleted: seed()
 
-  readonly property var parsedStart: Fmt.parseLocalInput(root.startText)
-  readonly property var parsedEnd: Fmt.parseLocalInput(root.endText)
+  readonly property var parsedStart: Fmt.parseLocalInput(root.startText, root.tz)
+  readonly property var parsedEnd: Fmt.parseLocalInput(root.endText, root.tz)
 
   // Validated before the button goes live, so an unparseable date can never
   // reach the CLI as "Invalid Date".
   readonly property string problem: {
-    if (!root.parsedStart) return qsTr("Start is not a valid date and time")
-    if (!root.parsedEnd) return qsTr("End is not a valid date and time")
-    if (root.parsedEnd.getTime() <= root.parsedStart.getTime()) return qsTr("End must come after start")
+    if (root.parsedStart === null) return qsTr("Start is not a valid date and time")
+    if (root.parsedEnd === null) return qsTr("End is not a valid date and time")
+    if (root.parsedEnd <= root.parsedStart) return qsTr("End must come after start")
     return ""
   }
 
@@ -121,7 +126,7 @@ ColumnLayout {
   Text {
     Layout.fillWidth: true
     text: root.problem.length ? root.problem
-        : qsTr("Duration: %1").arg(Fmt.durationHM(root.parsedEnd.getTime() - root.parsedStart.getTime()))
+        : qsTr("Duration: %1").arg(Fmt.durationHM(root.parsedEnd - root.parsedStart))
     wrapMode: Text.WordWrap
     font.family: Style.font.family
     font.pixelSize: Style.font.caption
@@ -141,8 +146,8 @@ ColumnLayout {
         billable: root.billable,
         // ISO WITH offset: the CLI rejects a bare date, and a UTC stamp would
         // land the entry in the wrong local day.
-        started_at: Fmt.isoWithOffset(root.parsedStart),
-        ended_at: Fmt.isoWithOffset(root.parsedEnd)
+        started_at: Fmt.isoWithOffset(root.parsedStart, root.tz),
+        ended_at: Fmt.isoWithOffset(root.parsedEnd, root.tz)
       }, function (res) {
         if (!res.ok) return
         root.description = ""

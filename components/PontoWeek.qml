@@ -74,7 +74,8 @@ ColumnLayout {
 
             Text {
               Layout.fillWidth: true
-              text: Qt.formatDate(dayGroup.modelData.date, "ddd, d MMM")
+              text: Fmt.calendarDate(dayGroup.modelData.key, root.service.tzOffsetMinutes)
+                      .toLocaleDateString(Qt.locale(), "ddd, d MMM")
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
               font.weight: Font.DemiBold

@@ -50,13 +50,55 @@ Item {
   property double nowMs: 0
   readonly property double elapsedMs: running ? Fmt.entryDurationMs(timerEntry, nowMs) : 0
   readonly property double weekTotalMs: Fmt.totalMs(entries, nowMs)
-  readonly property var days: Fmt.groupByDay(entries, nowMs)
+  readonly property var days: Fmt.groupByDay(entries, nowMs, tzOffsetMinutes)
 
   readonly property double todayTotalMs: {
     var list = days
     if (!list.length) return 0
-    var today = Fmt.startOfDay(new Date(nowMs || Date.now()))
-    return Fmt.sameDay(list[0].date, today) ? list[0].totalMs : 0
+    var stamp = nowMs || Date.now()
+    return Fmt.sameDayMs(list[0].key, stamp, tzOffsetMinutes) ? list[0].totalMs : 0
+  }
+
+  // --- the user's timezone -------------------------------------------------
+  // The app files every entry under the day its started_at falls on IN THE
+  // USER'S ZONE (Q6), so the bar has to reckon days the same way or its ledger
+  // disagrees with the app's for the same entries — visibly so at either end of
+  // the day, and for anyone running the bar away from home.
+  //
+  // `undefined` means not resolved yet; format.js then falls back to this
+  // machine, which is right often enough to be a sane default and is replaced
+  // as soon as the zone is known.
+  property var tzOffsetMinutes: undefined
+  property string timeZone: ""
+
+  // The zone is an IANA name and QML has no Intl to convert one, so the offset
+  // is resolved by the system: `date` knows the tz database, including the DST
+  // rule in force at that instant. Resolved for NOW, which is what a bar
+  // showing this week needs; a ledger spanning a DST change is off by an hour
+  // at the boundary, and correcting that needs a per-entry lookup this does not
+  // do yet.
+  Process {
+    id: tzResolver
+    stdout: StdioCollector { id: tzOut }
+    onExited: function (code) {
+      if (code !== 0) return
+      var minutes = parseInt(String(tzOut.text || "").replace(/^\s+|\s+$/g, ""), 10)
+      if (isFinite(minutes)) root.tzOffsetMinutes = minutes
+    }
+  }
+
+  function resolveTimeZone(name) {
+    var zone = String(name || "").replace(/^\s+|\s+$/g, "")
+    if (!zone.length) return
+    root.timeZone = zone
+    // %z is like "-0300"; convert to minutes east of UTC. Passing the zone as
+    // an argument rather than interpolating it keeps a hostile value out of the
+    // shell's parsing.
+    tzResolver.command = ["sh", "-c",
+      "TZ=\"$1\" date +%z | awk '{s=substr($0,1,1); h=substr($0,2,2)+0; m=substr($0,4,2)+0; " +
+      "v=h*60+m; if (s==\"-\") v=-v; print v}'",
+      "sh", zone]
+    tzResolver.running = true
   }
 
   signal actionFailed(string what, string error)
@@ -281,7 +323,8 @@ Item {
   // ISO stamp with offset; the server rejects a bare date), so the total is
   // exact regardless of pagination and only the week travels.
   function loadWeek() {
-    run("ledger", Api.entryList(cfg.profile, { since: Fmt.startOfWeekISO(), perPage: 100, all: true }),
+    run("ledger", Api.entryList(cfg.profile,
+        { since: Fmt.startOfWeekISO(Date.now(), tzOffsetMinutes), perPage: 100, all: true }),
         function (res) { if (res.ok) root.entries = Api.listOf(res, "time_entries") })
   }
 
@@ -296,13 +339,29 @@ Item {
     })
   }
 
+  // The zone is asked for once per session and cached: it changes when the user
+  // edits their profile, not while a bar is up.
+  function loadPreferences() {
+    run("prefs", Api.preferences(cfg.profile), function (res) {
+      if (!res.ok || !res.data) return
+      if (res.data.time_zone) root.resolveTimeZone(res.data.time_zone)
+    })
+  }
+
   function refreshAll() {
     refreshTimer(function (res) {
       if (!res.ok) return                  // auth/missing already absorbed
+      // The zone first: the week window is computed from it, so asking for the
+      // ledger before it resolves would use the machine's clock and then have
+      // to be re-fetched.
+      if (root.tzOffsetMinutes === undefined) loadPreferences()
       loadWeek()
       loadCatalog()
     })
   }
+
+  // A late-arriving zone re-cuts the week; refetch so the window matches.
+  onTzOffsetMinutesChanged: if (everLoaded) loadWeek()
 
   // --- forgotten-timer reminder -------------------------------------------
   // Mirrors the extension: warn once per window, and silence the window AT
