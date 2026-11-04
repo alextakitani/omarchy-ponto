@@ -54,9 +54,15 @@ Item {
 
   readonly property double todayTotalMs: {
     var list = days
-    if (!list.length) return 0
     var stamp = nowMs || Date.now()
-    return Fmt.sameDayMs(list[0].key, stamp, tzOffsetMinutes) ? list[0].totalMs : 0
+    var total = list.length && Fmt.sameDayMs(list[0].key, stamp, tzOffsetMinutes) ? list[0].totalMs : 0
+    // The ledger only refreshes on local actions or while the panel is open, so
+    // a timer started elsewhere may not be in it yet — count it anyway.
+    var t = timerEntry
+    if (running && !entries.some(function (e) { return e.id === t.id })
+        && Fmt.sameDayMs(Date.parse(t.started_at), stamp, tzOffsetMinutes))
+      total += elapsedMs
+    return total
   }
 
   // --- the user's timezone -------------------------------------------------

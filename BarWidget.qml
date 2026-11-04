@@ -148,10 +148,12 @@ BarWidget {
       if (!root.service) return qsTr("Ponto")
       if (root.service.cliMissing) return qsTr("The ponto CLI was not found in PATH")
       if (!root.service.authOk) return qsTr("Not signed in — run: ponto auth login TOKEN")
-      if (!root.service.running) return qsTr("No timer running · click for the panel, middle click to start")
+      var today = qsTr("Today: %1").arg(Fmt.durationHM(root.service.todayTotalMs))
+      if (!root.service.running) return today + "\n" + qsTr("No timer running · click for the panel, middle click to start")
       var entry = root.service.timerEntry
       return (entry && entry.description ? entry.description : qsTr("No description"))
              + "\n" + Fmt.elapsedClock(root.service.elapsedMs)
+             + "\n" + today
              + "\n" + qsTr("Middle click to stop")
     }
   }
