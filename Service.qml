@@ -404,18 +404,15 @@ Item {
 
   // CLI poll. Faster while running (the entry can be edited elsewhere), slower
   // when idle — but never off, so a timer started from the app or the phone
-  // reaches the bar without a click. Each poll is a subprocess, hence the
-  // deliberately unaggressive idle floor.
+  // reaches the bar without a click. The ledger is polled too: today's total
+  // in the tooltip must see entries stopped or logged elsewhere, and a new day.
+  // Each poll is a subprocess, hence the deliberately unaggressive idle floor.
   Timer {
     interval: root.running ? root.cfg.intervalMs : Math.max(root.cfg.intervalMs, 60000)
     running: !root.cliMissing
     repeat: true
-    onTriggered: { root.refreshTimer(); if (root.panelOpen) root.loadWeek() }
+    onTriggered: { root.refreshTimer(); root.loadWeek() }
   }
-
-  // Set by the panel: while it is open the ledger refreshes too; otherwise the
-  // bar only needs the timer.
-  property bool panelOpen: false
 
   Component.onCompleted: refreshAll()
   onCfgChanged: refreshAll()
