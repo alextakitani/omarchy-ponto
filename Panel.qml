@@ -28,7 +28,6 @@ Item {
   Service {
     id: service
     settings: root.settings
-    panelOpen: root.opened
     onActionFailed: function (what, error) { root.flash(error) }
   }
   readonly property alias service: service

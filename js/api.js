@@ -26,8 +26,10 @@ function push(argv, flag, value) {
 
 // --- timer ---------------------------------------------------------------
 
-function timerStatus(profile) { return base(profile).concat(["timer", "status"]) }
-function timerStop(profile)   { return base(profile).concat(["timer", "stop"]) }
+// Ponto runs one timer PER CLIENT, so several can be running at once. Stopping
+// always names the entry: the server refuses to guess between two.
+function timerList(profile)     { return base(profile).concat(["timer", "list"]) }
+function timerStop(profile, id) { return base(profile).concat(["timer", "stop", String(id)]) }
 
 // --project 0 / --no-project is how the CLI expresses "explicitly no project".
 // Omitting the flag entirely lets the SERVER apply its default — which is not
@@ -162,8 +164,8 @@ function isMissingCli(result) {
   return Boolean(result && !result.ok && result.code === "cli_missing")
 }
 
-// `timer status` answers with the entry, or with a null/empty data when idle.
-// Both shapes have to read as "not running" rather than as a malformed reply.
+// The entry a write command answers with, or null when there is none (a stop
+// that discarded a zero-duration entry).
 function timerEntryOf(result) {
   if (!result || !result.ok) return null
   var d = result.data

@@ -28,11 +28,27 @@ ColumnLayout {
   function idToValue(id) { return (id === null || id === undefined) ? "" : String(id) }
   function valueToId(v) { return (v === "" || v === undefined) ? null : Number(v) }
 
+  // Drafting another timer while one runs: the form detaches from the running
+  // entry, so the fields seed a start instead of editing what is on the clock.
+  property bool composing: false
+  readonly property var entry: composing ? null : service.timerEntry
+  onEntryChanged: adopt()
+
+  function compose() {
+    root.composing = true
+    root.draftDescription = ""
+    root.draftProjectId = undefined
+    root.draftTaskId = null
+    root.draftTagIds = []
+    root.draftBillable = false
+  }
+
   // Adopt the running entry's values ONCE per entry, not on every poll.
   property var adoptedId: null
   function adopt() {
-    var entry = root.service.timerEntry
+    var entry = root.entry
     var id = entry ? entry.id : null
+    if (!root.service.timers.length) root.composing = false
     if (id === root.adoptedId) return
     root.adoptedId = id
     if (!entry) return
@@ -46,11 +62,56 @@ ColumnLayout {
     root.draftTagIds = ids
     if (root.draftProjectId) root.service.loadTasks(root.draftProjectId)
   }
-  Connections {
-    target: root.service
-    function onTimerEntryChanged() { root.adopt() }
-  }
   Component.onCompleted: adopt()
+
+  // --- running timers -------------------------------------------------------
+  // One chip per running timer plus "+": Ponto allows one per client.
+
+  Flow {
+    Layout.fillWidth: true
+    spacing: Style.spacing.sm
+    visible: root.service.timers.length > 0
+
+    Repeater {
+      model: root.service.timers.concat([null])
+
+      delegate: Rectangle {
+        id: chipBox
+        required property var modelData
+        readonly property bool on: chipBox.modelData ? (root.entry && root.entry.id === chipBox.modelData.id) === true
+                                                     : root.composing
+
+        implicitWidth: chip.width + Style.spacing.xxl
+        implicitHeight: chip.implicitHeight + Style.spacing.lg
+        radius: height / 2
+        color: chipBox.on ? Color.accent
+             : Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.09)
+
+        Text {
+          id: chip
+          anchors.centerIn: parent
+          width: Math.min(implicitWidth, Style.space(150))
+          elide: Text.ElideRight
+          text: chipBox.modelData
+            ? (root.service.projectName(chipBox.modelData) || chipBox.modelData.description || qsTr("No project"))
+            : qsTr("+ new timer")
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          color: chipBox.on ? Color.background : Qt.darker(Color.foreground, 1.3)
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            if (!chipBox.modelData) { root.compose(); return }
+            root.composing = false
+            root.service.selectTimer(chipBox.modelData.id)
+          }
+        }
+      }
+    }
+  }
 
   // --- clock ---------------------------------------------------------------
 
@@ -59,11 +120,11 @@ ColumnLayout {
     spacing: Style.spacing.xl
 
     Text {
-      text: root.service.running ? Fmt.elapsedClock(root.service.elapsedMs) : "0:00:00"
+      text: root.entry ? Fmt.elapsedClock(root.service.elapsedMs) : "0:00:00"
       font.family: Style.font.family
       font.pixelSize: Style.font.display
       font.weight: Font.DemiBold
-      color: root.service.running ? Color.accent : Qt.darker(Color.foreground, 1.6)
+      color: root.entry ? Color.accent : Qt.darker(Color.foreground, 1.6)
     }
 
     Item { Layout.fillWidth: true }
@@ -97,8 +158,8 @@ ColumnLayout {
     onTextEdited: root.draftDescription = text
     // Committing while running edits the entry in place; while idle it just
     // seeds the next start.
-    onAccepted: if (root.service.running && root.service.timerEntry)
-      root.service.updateEntry(root.service.timerEntry.id, { description: root.draftDescription })
+    onAccepted: if (root.entry)
+      root.service.updateEntry(root.entry.id, { description: root.draftDescription })
   }
 
   // --- project / task ------------------------------------------------------
@@ -122,8 +183,12 @@ ColumnLayout {
       root.draftProjectId = id
       root.draftTaskId = null
       root.service.loadTasks(id)
-      if (root.service.running && root.service.timerEntry)
-        root.service.updateEntry(root.service.timerEntry.id, { project_id: id, task_id: null })
+      if (root.entry)
+        // Refused when the new project's client already has a timer running:
+        // put the form back to what is really on the entry.
+        root.service.updateEntry(root.entry.id, { project_id: id, task_id: null }, function (res) {
+          if (!res.ok) { root.adoptedId = null; root.adopt() }
+        })
     }
   }
 
@@ -144,8 +209,8 @@ ColumnLayout {
       var id = root.valueToId(v)
       if (id === root.draftTaskId) return
       root.draftTaskId = id
-      if (root.service.running && root.service.timerEntry)
-        root.service.updateEntry(root.service.timerEntry.id, { task_id: id })
+      if (root.entry)
+        root.service.updateEntry(root.entry.id, { task_id: id })
     }
   }
 
@@ -157,8 +222,8 @@ ColumnLayout {
     selected: root.draftTagIds
     onToggled: function (ids) {
       root.draftTagIds = ids
-      if (root.service.running && root.service.timerEntry)
-        root.service.updateEntry(root.service.timerEntry.id, { tag_ids: ids })
+      if (root.entry)
+        root.service.updateEntry(root.entry.id, { tag_ids: ids })
     }
   }
 
@@ -168,8 +233,8 @@ ColumnLayout {
     checked: root.draftBillable
     onClicked: {
       root.draftBillable = !root.draftBillable
-      if (root.service.running && root.service.timerEntry)
-        root.service.updateEntry(root.service.timerEntry.id, { billable: root.draftBillable })
+      if (root.entry)
+        root.service.updateEntry(root.entry.id, { billable: root.draftBillable })
     }
   }
 
@@ -179,18 +244,18 @@ ColumnLayout {
     Layout.fillWidth: true
     interactive: !root.service.busy
     text: root.service.busy ? qsTr("…")
-        : (root.service.running ? qsTr("Stop") : qsTr("Start"))
-    foreground: root.service.running ? Color.urgent : Color.accent
+        : (root.entry ? qsTr("Stop") : qsTr("Start"))
+    foreground: root.entry ? Color.urgent : Color.accent
     onPressed: {
       if (root.service.busy) return
-      if (root.service.running) root.service.stopTimer()
+      if (root.entry) root.service.stopTimer()
       else root.service.startTimer({
         description: root.draftDescription,
         project_id: root.draftProjectId,
         task_id: root.draftTaskId,
         tag_ids: root.draftTagIds,
         billable: root.draftBillable
-      })
+      }, function (res) { if (res.ok) root.composing = false })
     }
   }
 }

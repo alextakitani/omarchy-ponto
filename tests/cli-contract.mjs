@@ -24,10 +24,10 @@ catch { console.log("SKIP: ponto CLI not on PATH"); process.exit(0); }
 
 // Every command the plugin can issue, with representative arguments.
 const CASES = [
-  ["timer status",     Api.timerStatus("")],
+  ["timer list",       Api.timerList("")],
   ["timer start",      Api.timerStart("", {description:"x", project_id:1, task_id:2})],
   ["timer start none", Api.timerStart("", {project_id:null})],
-  ["timer stop",       Api.timerStop("")],
+  ["timer stop",       Api.timerStop("", 5)],
   ["entry list",       Api.entryList("", {since:"2026-08-24T00:00:00-03:00", perPage:100, all:true})],
   ["entry create",     Api.entryCreate("", {description:"x", project_id:1, task_id:2,
                          started_at:"2026-08-27T09:00:00-03:00", ended_at:"2026-08-27T10:00:00-03:00",

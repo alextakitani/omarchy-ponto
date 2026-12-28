@@ -10,6 +10,8 @@ mesma cobertura.
 - **Timer na barra** — estado, tempo decorrido e no que você está trabalhando.
   Parado, mostra o total de hoje.
 - **Clique do meio** inicia/para sem abrir nada. Clique esquerdo abre o painel.
+- **Um timer por cliente** — com mais de um rodando, a barra mostra « +1 » e o
+  painel troca entre eles. Para sempre o que está à mostra.
 - **Painel com 4 abas** — Timer (projeto, task, tags, faturável), Semana
   (ledger por dia, retomar, apagar), Lançar (tempo esquecido) e Config.
 - **Atalho global** via IPC do Hyprland.
@@ -84,6 +86,8 @@ tracker — to the Omarchy bar. It is the desktop counterpart to the
 - **Timer on the bar** — state, elapsed time and what you are working on. When
   stopped, it shows today's total instead.
 - **Middle click** starts/stops without opening anything; left click opens the panel.
+- **One timer per client** — with several running, the bar shows "+1" and the
+  panel switches between them. Stopping always acts on the one on show.
 - **Four-tab panel** — Timer (project, task, tags, billable), Week (ledger by
   day, resume, delete), Log (forgotten time) and Settings.
 - **Global shortcut** through Hyprland IPC.
