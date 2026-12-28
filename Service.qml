@@ -26,7 +26,10 @@ Item {
 
   // --- state ---------------------------------------------------------------
 
-  property var timerEntry: null            // the running entry, or null
+  property var timers: []                  // every running entry, newest first
+  property var selectedId: null            // the one the user picked, if any
+  // The running entry on show in the bar and the panel, or null.
+  readonly property var timerEntry: Fmt.pickTimer(timers, selectedId)
   property var projects: []
   property var tags: []
   property var tasks: []                   // for the currently selected project
@@ -58,10 +61,11 @@ Item {
     var total = list.length && Fmt.sameDayMs(list[0].key, stamp, tzOffsetMinutes) ? list[0].totalMs : 0
     // The ledger only refreshes on local actions or while the panel is open, so
     // a timer started elsewhere may not be in it yet — count it anyway.
-    var t = timerEntry
-    if (running && !entries.some(function (e) { return e.id === t.id })
-        && Fmt.sameDayMs(Date.parse(t.started_at), stamp, tzOffsetMinutes))
-      total += elapsedMs
+    timers.forEach(function (t) {
+      if (!entries.some(function (e) { return e.id === t.id })
+          && Fmt.sameDayMs(Date.parse(t.started_at), stamp, tzOffsetMinutes))
+        total += Fmt.entryDurationMs(t, stamp)
+    })
     return total
   }
 
@@ -187,17 +191,36 @@ Item {
 
   // --- timer ---------------------------------------------------------------
 
-  function applyTimer(entry) {
-    root.timerEntry = entry || null
+  function applyTimers(list) {
+    root.timers = list
     everLoaded = true
     // A timer stopped elsewhere (app, phone, CLI) must clear the reminder
     // window too, or the next long session inherits a stale snooze.
-    if (!Fmt.isRunning(entry)) { snoozeUntil = 0; remindedId = null }
+    if (!list.length) { snoozeUntil = 0; remindedId = null }
+  }
+
+  function dropTimer(id) {
+    applyTimers(timers.filter(function (t) { return t.id !== id }))
+  }
+
+  // A running entry the server just answered with: replace it in place, or put
+  // a new one first, as the CLI does.
+  function putTimer(entry) {
+    var known = timers.some(function (t) { return t.id === entry.id })
+    applyTimers(known ? timers.map(function (t) { return t.id === entry.id ? entry : t })
+                      : [entry].concat(timers))
+  }
+
+  function selectTimer(id) { selectedId = id }
+
+  function projectName(entry) {
+    var found = projects.filter(function (p) { return entry && p.id === entry.project_id })
+    return found.length ? found[0].name : ""
   }
 
   function refreshTimer(callback) {
-    run("timer", Api.timerStatus(cfg.profile), function (res) {
-      if (res.ok) applyTimer(Api.timerEntryOf(res))
+    run("timer", Api.timerList(cfg.profile), function (res) {
+      if (res.ok) applyTimers(Api.listOf(res, "time_entries"))
       if (callback) callback(res)
     })
   }
@@ -208,16 +231,16 @@ Item {
     run("timerWrite", Api.timerStart(cfg.profile, a), function (res) {
       busy = false
       if (!res.ok) {
-        // Something already running: the server is right, resync rather than
-        // arguing with it.
+        // That client already has one running: resync, and say so, because
+        // other timers on screen make a silent refusal look like a dead button.
         if (res.code === "conflict") refreshTimer()
-        else actionFailed("start", res.error)
+        actionFailed("start", res.error)
         if (callback) callback(res)
         return
       }
 
       var entry = Api.timerEntryOf(res)
-      applyTimer(entry)
+      if (entry) { putTimer(entry); selectTimer(entry.id) }
 
       // `timer start` takes neither tags nor billable — a follow-up update
       // carries them. A failed update does NOT undo the start: the timer is
@@ -231,7 +254,7 @@ Item {
       if (!Object.keys(extras).length || !entry) { loadWeek(); if (callback) callback(res); return }
 
       run("entryWrite", Api.entryUpdate(cfg.profile, entry.id, extras), function (patch) {
-        if (patch.ok) applyTimer(Api.timerEntryOf(patch) || entry)
+        if (patch.ok) putTimer(Api.timerEntryOf(patch) || entry)
         else actionFailed("extras", patch.error)
         loadWeek()
         if (callback) callback(res)
@@ -239,12 +262,15 @@ Item {
     })
   }
 
+  // Stops the timer on show.
   function stopTimer(callback) {
+    if (!running) return
+    var id = timerEntry.id
     busy = true
-    run("timerWrite", Api.timerStop(cfg.profile), function (res) {
+    run("timerWrite", Api.timerStop(cfg.profile, id), function (res) {
       busy = false
       // Already stopped elsewhere is the same end state, not a failure.
-      if (res.ok || res.code === "not_found") { applyTimer(null); loadWeek() }
+      if (res.ok || res.code === "not_found") { dropTimer(id); loadWeek() }
       else actionFailed("stop", res.error)
       if (callback) callback(res)
     })
@@ -254,8 +280,8 @@ Item {
     run("entryWrite", Api.entryUpdate(cfg.profile, id, attrs), function (res) {
       if (res.ok) {
         var entry = Api.timerEntryOf(res)
-        if (entry && !entry.ended_at) applyTimer(entry)
-        else if (root.timerEntry && root.timerEntry.id === id) refreshTimer()
+        if (entry && !entry.ended_at) putTimer(entry)
+        else refreshTimer()
         loadWeek()
       } else actionFailed("update", res.error)
       if (callback) callback(res)
@@ -273,7 +299,7 @@ Item {
   function deleteEntry(id, callback) {
     run("entryWrite", Api.entryDelete(cfg.profile, id), function (res) {
       if (res.ok) {
-        if (root.timerEntry && root.timerEntry.id === id) applyTimer(null)
+        dropTimer(id)
         loadWeek()
       } else actionFailed("delete", res.error)
       if (callback) callback(res)
@@ -282,9 +308,14 @@ Item {
 
   function duplicateEntry(id, callback) {
     run("entryWrite", Api.entryDuplicate(cfg.profile, id), function (res) {
-      if (res.ok) { applyTimer(Api.timerEntryOf(res)); loadWeek() }
-      else if (res.code === "conflict") refreshTimer()
-      else actionFailed("duplicate", res.error)
+      if (res.ok) {
+        var entry = Api.timerEntryOf(res)
+        if (entry) { putTimer(entry); selectTimer(entry.id) }
+        loadWeek()
+      } else {
+        if (res.code === "conflict") refreshTimer()
+        actionFailed("duplicate", res.error)
+      }
       if (callback) callback(res)
     })
   }
@@ -379,13 +410,17 @@ Item {
   function checkReminder() {
     if (!running || !cfg.reminderHours) return
     if (nowMs < snoozeUntil) return
-    if (Fmt.entryDurationMs(timerEntry, nowMs) < cfg.reminderHours * 3600000) return
+    // The longest-running one, whichever is on show: that is the forgotten one.
+    var oldest = timers.reduce(function (a, b) {
+      return Date.parse(b.started_at) < Date.parse(a.started_at) ? b : a
+    })
+    if (Fmt.entryDurationMs(oldest, nowMs) < cfg.reminderHours * 3600000) return
 
     snoozeUntil = nowMs + cfg.reminderHours * 3600000
-    remindedId = timerEntry ? timerEntry.id : null
+    remindedId = oldest.id
     notify(qsTr("Timer still running"),
-           (timerEntry && timerEntry.description ? timerEntry.description : qsTr("No description"))
-           + " — " + Fmt.elapsedShort(Fmt.entryDurationMs(timerEntry, nowMs)))
+           (oldest.description || qsTr("No description"))
+           + " — " + Fmt.elapsedShort(Fmt.entryDurationMs(oldest, nowMs)))
   }
 
   function snooze() { snoozeUntil = nowMs + (cfg.reminderHours || 1) * 3600000 }

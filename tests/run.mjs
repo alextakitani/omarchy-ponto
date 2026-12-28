@@ -38,8 +38,9 @@ eq("elide middle keeps tail", Cfg.elide("Refactor billing importer part 2", 20),
 eq("elide leaves short alone", Cfg.elide("Short", 20), "Short");
 
 // ---------- api: argv ----------
-eq("status argv", Api.timerStatus(), ["ponto","--json","timer","status"]);
-eq("profile threads through", Api.timerStatus("dev"), ["ponto","--json","--profile","dev","timer","status"]);
+eq("list argv", Api.timerList(), ["ponto","--json","timer","list"]);
+eq("profile threads through", Api.timerList("dev"), ["ponto","--json","--profile","dev","timer","list"]);
+eq("stop names the entry", Api.timerStop("", 7), ["ponto","--json","timer","stop","7"]);
 // The three project states must produce three different command lines.
 eq("start with project", Api.timerStart("", {project_id: 7}),
    ["ponto","--json","timer","start","--project","7"]);
@@ -100,6 +101,13 @@ eq("failed status is not running", Api.timerEntryOf(authFail), null);
 eq("list bare array", Api.listOf(Api.parse(0,'{"ok":true,"data":[{"id":1}]}',""),"projects").length, 1);
 eq("list under key", Api.listOf(Api.parse(0,'{"ok":true,"data":{"projects":[{"id":1}]}}',""),"projects").length, 1);
 eq("list on failure is empty", Api.listOf(authFail,"projects"), []);
+
+// ---------- several timers, one per client ----------
+const two = [{ id: 2 }, { id: 1 }];
+eq("newest shows by default", Fmt.pickTimer(two, null), { id: 2 });
+eq("the picked one shows", Fmt.pickTimer(two, 1), { id: 1 });
+eq("a stopped pick falls back", Fmt.pickTimer(two, 9), { id: 2 });
+eq("nothing running", Fmt.pickTimer([], 1), null);
 
 // ---------- format ----------
 eq("elapsedShort minutes", Fmt.elapsedShort(5*60000), "5m");

@@ -105,6 +105,7 @@ BarWidget {
     }
 
     var parts = [Fmt.elapsedShort(service.elapsedMs)]
+    if (service.timers.length > 1) parts.push("+" + (service.timers.length - 1))
     var entry = service.timerEntry
     if (cfg.showProject && entry && entry.project && entry.project.name)
       parts.push(Cfg.elide(entry.project.name, Math.round(cfg.maxLabelChars / 2)))
@@ -154,7 +155,9 @@ BarWidget {
       return (entry && entry.description ? entry.description : qsTr("No description"))
              + "\n" + Fmt.elapsedClock(root.service.elapsedMs)
              + "\n" + today
-             + "\n" + qsTr("Middle click to stop")
+             + (root.service.timers.length > 1
+                ? "\n" + qsTr("%1 timers running · middle click stops this one").arg(root.service.timers.length)
+                : "\n" + qsTr("Middle click to stop"))
     }
   }
 

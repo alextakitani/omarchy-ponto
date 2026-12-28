@@ -176,6 +176,13 @@ function groupByDay(entries, now, offsetMinutes) {
   return out
 }
 
+// The entry on show: the one the user picked while it still runs, else the most
+// recently started (the CLI lists newest first).
+function pickTimer(timers, selectedId) {
+  for (var i = 0; i < timers.length; i++) if (timers[i].id === selectedId) return timers[i]
+  return timers.length ? timers[0] : null
+}
+
 function totalMs(entries, now) {
   var stamp = now === undefined ? Date.now() : now
   var list = Array.isArray(entries) ? entries : []
